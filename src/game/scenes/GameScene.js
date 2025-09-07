@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { Fruit } from '../objects/Fruit.js';
 import { Sword } from '../objects/Sword.js';
+import { PoseVisualizer } from '../objects/PoseVisualizer.js';
+import { ActionIndicator } from '../objects/ActionIndicator.js';
 import { GAME_CONFIG } from '../../config.js';
 
 export class GameScene extends Phaser.Scene {
@@ -9,12 +11,15 @@ export class GameScene extends Phaser.Scene {
     
     this.fruits = null;
     this.sword = null;
+    this.poseVisualizer = null;
+    this.actionIndicator = null;
     this.score = 0;
     this.stats = { squat: 0, jump: 0, swing: 0 };
     this.fruitSpawnTimer = null;
     this.statsText = null;
     this.scoreText = null;
     this.gameState = 'playing';
+    this.showPoseVisualization = true;
   }
   
   async preload() {
@@ -39,6 +44,16 @@ export class GameScene extends Phaser.Scene {
     // 创建刀线
     this.sword = new Sword(this);
     
+    // 创建姿态可视化
+    this.poseVisualizer = new PoseVisualizer(this);
+    this.poseVisualizer.setDepth(1000); // 确保在最上层
+    this.poseVisualizer.setScale(1); // 确保缩放正确
+    this.poseVisualizer.setAlpha(1); // 确保透明度正确
+    
+    // 创建动作指示器
+    this.actionIndicator = new ActionIndicator(this, 20, 100);
+    this.actionIndicator.setDepth(1001);
+    
     // 创建UI文本
     this.createUI();
     
@@ -47,6 +62,9 @@ export class GameScene extends Phaser.Scene {
     
     // 设置物理碰撞
     this.setupPhysics();
+    
+    // 设置键盘控制
+    this.setupControls();
     
     // 隐藏加载界面
     this.hideLoading();
@@ -150,6 +168,30 @@ export class GameScene extends Phaser.Scene {
   
   updateStats(newStats) {
     this.stats = { ...this.stats, ...newStats };
+    
+    // 更新动作指示器
+    if (this.actionIndicator) {
+      this.actionIndicator.updateActions(this.stats);
+    }
+  }
+  
+  updatePose(pose) {
+    if (this.poseVisualizer && this.showPoseVisualization) {
+      this.poseVisualizer.updatePose(pose);
+    }
+  }
+  
+  updateActions(actions) {
+    if (this.poseVisualizer) {
+      this.poseVisualizer.updateActions(actions);
+    }
+    
+    // 更新动作指示器的激活状态
+    if (this.actionIndicator) {
+      Object.keys(actions).forEach(actionKey => {
+        this.actionIndicator.setActionActive(actionKey, actions[actionKey]);
+      });
+    }
   }
   
   updateSwordPath(wristPosition) {
@@ -186,6 +228,38 @@ export class GameScene extends Phaser.Scene {
     
     // 保存分数到本地存储
     this.saveScore();
+  }
+  
+  setupControls() {
+    // 按P键切换姿态可视化
+    this.input.keyboard.on('keydown-P', () => {
+      this.showPoseVisualization = !this.showPoseVisualization;
+      if (this.poseVisualizer) {
+        if (this.showPoseVisualization) {
+          this.poseVisualizer.show();
+        } else {
+          this.poseVisualizer.hide();
+        }
+      }
+    });
+    
+    // 按R键重置动作计数
+    this.input.keyboard.on('keydown-R', () => {
+      this.stats = { squat: 0, jump: 0, swing: 0 };
+      if (this.actionIndicator) {
+        this.actionIndicator.reset();
+      }
+      this.updateStatsDisplay();
+    });
+    
+    // 按空格键暂停/继续
+    this.input.keyboard.on('keydown-SPACE', () => {
+      if (this.gameState === 'playing') {
+        this.pauseGame();
+      } else if (this.gameState === 'paused') {
+        this.resumeGame();
+      }
+    });
   }
   
   saveScore() {

@@ -15,8 +15,16 @@ let performanceMonitor = {
 
 export async function initDetector() {
   try {
+    // 确保TensorFlow.js已加载
+    if (typeof tf === 'undefined') {
+      throw new Error('TensorFlow.js 未加载');
+    }
+    
     // 尝试初始化最佳后端
     await initBestBackend();
+    
+    // 等待TensorFlow.js完全就绪
+    await tf.ready();
     
     // 创建检测器
     detector = await posedetection.createDetector(
@@ -33,6 +41,7 @@ export async function initDetector() {
     
   } catch (error) {
     console.error('检测器初始化失败:', error);
+    detector = null;
     throw error;
   }
 }
@@ -63,6 +72,11 @@ export function getCurrentBackend() {
 export async function estimatePose(video, prevWrist) {
   if (!detector) return null;
   
+  // 检查视频元素是否准备好
+  if (!video || video.readyState < 2) {
+    return null;
+  }
+  
   const startTime = performance.now();
   
   try {
@@ -71,8 +85,13 @@ export async function estimatePose(video, prevWrist) {
     // 更新性能监控
     updatePerformanceMetrics(startTime);
     
-    if (poses.length > 0) {
-      const kps = poses[0].keypoints;
+    if (poses && poses.length > 0) {
+      const pose = poses[0];
+      if (!pose || !pose.keypoints) {
+        return null;
+      }
+      
+      const kps = pose.keypoints;
       const wrist = kps.find((k) => k.name === "right_wrist");
       const hip = kps.find((k) => k.name === "right_hip");
       const ankle = kps.find((k) => k.name === "right_ankle");
@@ -90,6 +109,7 @@ export async function estimatePose(video, prevWrist) {
       }
 
       return {
+        keypoints: kps,
         wrist: wrist && wrist.score > GAME_CONFIG.pose.confidenceThreshold 
           ? { x: wrist.x, y: wrist.y } : null,
         hip,
@@ -99,6 +119,15 @@ export async function estimatePose(video, prevWrist) {
     }
   } catch (error) {
     console.error('姿态估计失败:', error);
+    // 如果是模型相关错误，尝试重新初始化
+    if (error.message && error.message.includes('yMin')) {
+      console.warn('检测到模型错误，尝试重新初始化...');
+      try {
+        await initDetector();
+      } catch (reinitError) {
+        console.error('重新初始化失败:', reinitError);
+      }
+    }
   }
   
   return null;

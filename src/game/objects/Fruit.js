@@ -72,19 +72,100 @@ export class Fruit extends Phaser.Physics.Arcade.Sprite {
     this.scene.sound.play('slice', { volume: 0.5 });
     
     // 创建切割粒子效果
-    this.scene.add.particles(this.x, this.y, 'sparkle', {
-      speed: { min: 50, max: 100 },
-      scale: { start: 0.5, end: 0 },
-      lifespan: 500,
-      quantity: 10,
-      tint: [0xff4444, 0xff8800, 0xffff00]
-    });
+    this.createSliceEffect();
+    
+    // 创建水果切片
+    this.createFruitSlices();
     
     // 显示得分
     this.showScore();
     
-    // 销毁
-    this.destroy();
+    // 延迟销毁以显示动画
+    this.scene.time.delayedCall(1000, () => {
+      this.destroy();
+    });
+  }
+  
+  createSliceEffect() {
+    // 主要切割粒子效果
+    this.scene.add.particles(this.x, this.y, 'sparkle', {
+      speed: { min: 50, max: 150 },
+      scale: { start: 0.8, end: 0 },
+      lifespan: 800,
+      quantity: 15,
+      tint: [0xff4444, 0xff8800, 0xffff00, 0x00ff00],
+      emitZone: { type: 'edge', source: new Phaser.Geom.Circle(0, 0, 30), quantity: 15 }
+    });
+    
+    // 果汁飞溅效果
+    this.scene.add.particles(this.x, this.y, 'sparkle', {
+      speed: { min: 30, max: 80 },
+      scale: { start: 0.3, end: 0 },
+      lifespan: 600,
+      quantity: 8,
+      tint: this.getFruitColor(),
+      alpha: { start: 0.8, end: 0 },
+      emitZone: { type: 'edge', source: new Phaser.Geom.Circle(0, 0, 20), quantity: 8 }
+    });
+    
+    // 闪光效果
+    this.createFlashEffect();
+  }
+  
+  createFruitSlices() {
+    // 创建两个水果切片
+    const slice1 = this.scene.add.image(this.x - 15, this.y, this.fruitType);
+    const slice2 = this.scene.add.image(this.x + 15, this.y, this.fruitType);
+    
+    // 设置切片属性
+    [slice1, slice2].forEach((slice, index) => {
+      slice.setScale(0.5);
+      slice.setTint(this.getFruitColor());
+      slice.setAlpha(0.8);
+      
+      // 切片飞散动画
+      const angle = index === 0 ? -45 : 45;
+      const velocity = 200;
+      const vx = Math.cos(Phaser.Math.DegToRad(angle)) * velocity;
+      const vy = Math.sin(Phaser.Math.DegToRad(angle)) * velocity;
+      
+      this.scene.tweens.add({
+        targets: slice,
+        x: slice.x + vx * 0.5,
+        y: slice.y + vy * 0.5,
+        rotation: Phaser.Math.DegToRad(angle * 2),
+        alpha: 0,
+        scale: 0.2,
+        duration: 800,
+        ease: 'Power2',
+        onComplete: () => slice.destroy()
+      });
+    });
+  }
+  
+  createFlashEffect() {
+    // 创建闪光圆圈
+    const flash = this.scene.add.circle(this.x, this.y, 0, 0xffffff, 0.8);
+    
+    this.scene.tweens.add({
+      targets: flash,
+      radius: 50,
+      alpha: 0,
+      duration: 300,
+      ease: 'Power2',
+      onComplete: () => flash.destroy()
+    });
+  }
+  
+  getFruitColor() {
+    const colorMap = {
+      apple: 0xff4444,
+      orange: 0xff8800,
+      banana: 0xffff00,
+      grape: 0x8800ff,
+      watermelon: 0x00ff00
+    };
+    return colorMap[this.fruitType] || 0xff4444;
   }
   
   showScore() {

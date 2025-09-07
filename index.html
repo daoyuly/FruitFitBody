@@ -68,6 +68,23 @@
         .hidden {
             display: none;
         }
+        
+        #controls-info {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.8);
+            color: white;
+            padding: 10px;
+            border-radius: 8px;
+            font-size: 12px;
+            z-index: 1000;
+        }
+        
+        #controls-info div:first-child {
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
     </style>
 </head>
 <body>
@@ -87,6 +104,13 @@
             <div id="fps">FPS: --</div>
             <div id="backend">Backend: --</div>
             <div id="latency">延迟: --ms</div>
+        </div>
+        
+        <div id="controls-info">
+            <div>🎮 控制说明</div>
+            <div>P - 切换姿态显示</div>
+            <div>R - 重置动作计数</div>
+            <div>空格 - 暂停/继续</div>
         </div>
     </div>
     
