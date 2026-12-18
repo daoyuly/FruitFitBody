@@ -10,14 +10,14 @@
 - ✅ 环境变量定义
 
 ### 2. Package.json 更新
-- ✅ 更新为Vite 4.5.0（兼容Node.js 16+）
+- ✅ 使用 Vite 4.5.x
 - ✅ 添加开发脚本
 - ✅ 添加构建分析脚本
 - ✅ 添加代码检查脚本
-- ✅ 更新引擎要求为Node.js >= 16.0.0
+- ✅ 更新引擎要求为 Node.js >= 18.0.0
 
 ### 3. 开发工具配置
-- ✅ ESLint配置 (`.eslintrc.js`)
+- ✅ ESLint配置 (`.eslintrc.cjs`)
 - ✅ Git忽略文件 (`.gitignore`)
 - ✅ 开发环境配置 (`src/config.dev.js`)
 
@@ -70,10 +70,10 @@ npm run preview
 - 🎯 目标优化
 
 ### 兼容性
-- ✅ Node.js 16+ 支持
+- ✅ Node.js 18+ 支持
 - ✅ 现代浏览器支持
 - ✅ ES模块支持
-- ✅ WebWorker支持
+- ✅ WASM 二进制随构建产物发布
 
 ## 项目结构
 
@@ -92,14 +92,14 @@ FruitFitBody/
 ├── index.html               # HTML入口
 ├── vite.config.js           # Vite配置
 ├── package.json             # 项目配置
-├── .eslintrc.js            # ESLint配置
+├── .eslintrc.cjs           # ESLint配置
 ├── .gitignore              # Git忽略文件
 └── DEVELOPMENT.md          # 开发指南
 ```
 
 ## 环境要求
 
-- Node.js >= 16.0.0
+- Node.js >= 18.0.0
 - 现代浏览器（支持ES模块）
 - 摄像头设备（用于姿态检测）
 
@@ -112,15 +112,15 @@ FruitFitBody/
 
 ## 注意事项
 
-1. **Node.js版本**：项目已配置为支持Node.js 16+，但建议使用Node.js 18+以获得最佳性能
+1. **Node.js版本**：项目要求 Node.js >= 18.0.0
 2. **摄像头权限**：开发环境使用HTTP，生产环境建议使用HTTPS以支持摄像头访问
-3. **浏览器兼容性**：需要支持WebGPU/WebGL的现代浏览器
+3. **浏览器兼容性**：需要支持 WebAssembly 和 WebGL2 的现代浏览器
 4. **依赖安装**：首次运行前请执行 `npm install`
 
 ## 故障排除
 
 ### 开发服务器启动失败
-- 检查Node.js版本是否 >= 16.0.0
+- 检查Node.js版本是否 >= 18.0.0
 - 删除 `node_modules` 和 `package-lock.json`，重新安装依赖
 - 检查端口5173是否被占用
 

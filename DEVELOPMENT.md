@@ -3,7 +3,7 @@
 ## 环境要求
 
 - Node.js >= 18.0.0
-- 现代浏览器（支持WebGPU/WebGL）
+- 现代浏览器（支持 WebAssembly 和 WebGL2；Chrome / Edge 推荐）
 - 摄像头设备
 
 ## 快速开始
@@ -44,6 +44,9 @@ npm run dev:setup
 
 ```
 FruitFitBody/
+├── public/
+│   ├── mediapipe/wasm/      # MediaPipe WASM 运行时
+│   └── models/              # Pose Landmarker 模型
 ├── src/
 │   ├── main.js              # 应用入口
 │   ├── config.js            # 游戏配置
@@ -53,7 +56,7 @@ FruitFitBody/
 │   │   └── scenes/          # 游戏场景
 │   ├── ml/                  # 机器学习模块
 │   │   ├── detector.js      # 姿态检测
-│   │   └── worker.js        # WebWorker
+│   │   └── actionTracker.js # 动作计数
 │   └── utils/               # 工具函数
 ├── index.html               # HTML入口
 ├── vite.config.js           # Vite配置
@@ -69,13 +72,13 @@ FruitFitBody/
 
 ### 代码分割
 - Phaser游戏引擎独立打包
-- TensorFlow.js相关库独立打包
-- 姿态检测模型独立打包
+- MediaPipe Tasks Vision 独立打包
+- 模型与 WASM 作为静态资源本地发布
 
 ### 性能优化
 - 开发环境启用source map
 - 生产环境自动压缩和优化
-- 支持WebGPU/WebGL/WASM后端切换
+- 姿态推理支持 GPU（WebGL2）与 CPU 回退，可通过 `?delegate=cpu` 强制 CPU
 
 ## 调试技巧
 
@@ -98,17 +101,17 @@ FruitFitBody/
 A: 确保在HTTPS环境下运行，或使用localhost
 
 ### Q: 游戏卡顿
-A: 检查浏览器是否支持WebGPU，可尝试切换到WebGL后端
+A: 尝试关闭其他占用 GPU 的标签页；如果 GPU 推理仍然很慢，可在地址后加 `?delegate=cpu` 切换到 CPU 推理
 
 ### Q: 构建失败
 A: 检查Node.js版本，确保>=18.0.0
 
 ## 技术栈
 
-- **构建工具**: Vite 5.0
+- **构建工具**: Vite 4.5
 - **游戏引擎**: Phaser 3.70
-- **AI模型**: TensorFlow.js + MoveNet
-- **后端支持**: WebGPU/WebGL/WASM
+- **AI模型**: MediaPipe Pose Landmarker（full）
+- **推理后端**: GPU（WebGL2）优先，CPU（WASM）回退
 - **开发语言**: ES6+ Modules
 
 ## 贡献指南

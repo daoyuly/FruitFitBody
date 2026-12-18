@@ -1,157 +1,182 @@
-import * as posedetection from "@tensorflow-models/pose-detection";
-import * as tf from "@tensorflow/tfjs";
-import "@tensorflow/tfjs-backend-webgpu";
-import "@tensorflow/tfjs-backend-webgl";
-import "@tensorflow/tfjs-backend-wasm";
-import { TF_BACKENDS, GAME_CONFIG } from '../config.js';
+import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
+import { GAME_CONFIG } from '../config.js';
 
-let detector;
+// MediaPipe Pose 的 33 个关键点中，游戏需要用到的部分
+const LANDMARK_INDEX = {
+  nose: 0,
+  left_eye: 2,
+  right_eye: 5,
+  left_ear: 7,
+  right_ear: 8,
+  left_shoulder: 11,
+  right_shoulder: 12,
+  left_elbow: 13,
+  right_elbow: 14,
+  left_wrist: 15,
+  right_wrist: 16,
+  left_hip: 23,
+  right_hip: 24,
+  left_knee: 25,
+  right_knee: 26,
+  left_ankle: 27,
+  right_ankle: 28,
+  left_heel: 29,
+  right_heel: 30,
+  left_foot_index: 31,
+  right_foot_index: 32
+};
+
+let poseLandmarker = null;
 let currentBackend = 'unknown';
-let performanceMonitor = {
+let lastTimestamp = 0;
+const performanceMonitor = {
   fps: 0,
   latency: 0,
   lastFrameTime: 0
 };
 
-export async function initDetector() {
-  try {
-    // 确保TensorFlow.js已加载
-    if (typeof tf === 'undefined') {
-      throw new Error('TensorFlow.js 未加载');
-    }
-    
-    // 尝试初始化最佳后端
-    await initBestBackend();
-    
-    // 等待TensorFlow.js完全就绪
-    await tf.ready();
-    
-    // 创建检测器
-    detector = await posedetection.createDetector(
-      posedetection.SupportedModels.MoveNet,
-      {
-        modelType: posedetection.movenet.modelType[GAME_CONFIG.pose.modelType],
-        inputResolution: GAME_CONFIG.pose.inputResolution,
-        enableSmoothing: true,
-        enableTracking: true
-      }
-    );
-    
-    console.log(`MoveNet检测器初始化成功，使用后端: ${currentBackend}`);
-    
-  } catch (error) {
-    console.error('检测器初始化失败:', error);
-    detector = null;
-    throw error;
-  }
+function getBaseUrl() {
+  const base = import.meta.env.BASE_URL || '/';
+  return base.endsWith('/') ? base : `${base}/`;
 }
 
-async function initBestBackend() {
-  for (const backend of TF_BACKENDS) {
+function resolveAssetPath(path) {
+  if (!path) {return path;}
+  if (/^(https?:)?\/\//.test(path) || path.startsWith('/')) {
+    return path;
+  }
+  return `${getBaseUrl()}${path}`;
+}
+
+function landmarkScore(landmark) {
+  const visibility = landmark.visibility ?? 1;
+  const presence = landmark.presence ?? 1;
+  return Math.min(visibility, presence);
+}
+
+function buildKeypoints(landmarks, videoWidth, videoHeight, isWorld) {
+  const result = [];
+  Object.keys(LANDMARK_INDEX).forEach((name) => {
+    const landmark = landmarks[LANDMARK_INDEX[name]];
+    if (!landmark) {return;}
+    const point = {
+      name,
+      x: isWorld ? landmark.x : landmark.x * videoWidth,
+      y: isWorld ? landmark.y : landmark.y * videoHeight,
+      z: landmark.z,
+      score: landmarkScore(landmark)
+    };
+    result.push(point);
+  });
+  return result;
+}
+
+export async function initDetector() {
+  if (poseLandmarker) {return;}
+
+  const fileset = await FilesetResolver.forVisionTasks(
+    resolveAssetPath(GAME_CONFIG.pose.wasmPath)
+  );
+  const modelAssetPath = resolveAssetPath(GAME_CONFIG.pose.modelAssetPath);
+  const baseOptions = { modelAssetPath };
+  const baseConfig = {
+    runningMode: 'VIDEO',
+    numPoses: 1,
+    minPoseDetectionConfidence: 0.5,
+    minPosePresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5,
+    outputSegmentationMasks: false
+  };
+
+  // 调试/兼容：可通过 ?delegate=cpu 强制使用 CPU 推理
+  const searchParams = new URLSearchParams(window.location.search);
+  const forceCpu = searchParams.get('delegate') === 'cpu';
+  const delegates = GAME_CONFIG.pose.preferGPU && !forceCpu ? ['GPU', 'CPU'] : ['CPU'];
+  let lastError = null;
+
+  for (const delegate of delegates) {
     try {
-      await tf.setBackend(backend);
-      await tf.ready();
-      currentBackend = backend;
-      console.log(`成功初始化后端: ${backend}`);
-      break;
+      poseLandmarker = await PoseLandmarker.createFromOptions(fileset, {
+        ...baseConfig,
+        baseOptions: { ...baseOptions, delegate }
+      });
+      currentBackend = `MediaPipe ${delegate}`;
+      return;
     } catch (error) {
-      console.warn(`后端 ${backend} 初始化失败:`, error);
-      continue;
+      lastError = error;
+      console.warn(`MediaPipe ${delegate} 初始化失败，尝试回退:`, error);
+      if (poseLandmarker) {
+        try {
+          poseLandmarker.close();
+        } catch (closeError) {
+          // 忽略清理异常
+        }
+        poseLandmarker = null;
+      }
     }
   }
-  
-  if (currentBackend === 'unknown') {
-    throw new Error('所有TensorFlow.js后端都初始化失败');
-  }
+
+  throw new Error(`姿态模型初始化失败: ${lastError ? lastError.message : '未知错误'}`);
 }
 
 export function getCurrentBackend() {
   return currentBackend;
 }
 
-export async function estimatePose(video, prevWrist) {
-  if (!detector) return null;
-  
-  // 检查视频元素是否准备好
-  if (!video || video.readyState < 2) {
+export function estimatePose(video) {
+  if (!poseLandmarker) {return null;}
+  if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
     return null;
   }
-  
+
+  // MediaPipe VIDEO 模式要求时间戳严格递增
+  const timestamp = Math.max(Math.round(performance.now()), lastTimestamp + 1);
+  lastTimestamp = timestamp;
   const startTime = performance.now();
-  
+
   try {
-    const poses = await detector.estimatePoses(video);
-    
-    // 更新性能监控
+    const result = poseLandmarker.detectForVideo(video, timestamp);
     updatePerformanceMetrics(startTime);
-    
-    if (poses && poses.length > 0) {
-      const pose = poses[0];
-      if (!pose || !pose.keypoints) {
-        return null;
-      }
-      
-      const kps = pose.keypoints;
-      const wrist = kps.find((k) => k.name === "right_wrist");
-      const hip = kps.find((k) => k.name === "right_hip");
-      const ankle = kps.find((k) => k.name === "right_ankle");
 
-      let actions = { squat: false, jump: false, swing: false };
-
-      // 检测挥臂 (基于手腕速度)
-      if (wrist && prevWrist) {
-        const dx = wrist.x - prevWrist.x;
-        const dy = wrist.y - prevWrist.y;
-        const speed = Math.sqrt(dx * dx + dy * dy);
-        if (speed > GAME_CONFIG.actions.swing.speedThreshold) {
-          actions.swing = true;
-        }
-      }
-
-      return {
-        keypoints: kps,
-        wrist: wrist && wrist.score > GAME_CONFIG.pose.confidenceThreshold 
-          ? { x: wrist.x, y: wrist.y } : null,
-        hip,
-        ankle,
-        actions,
-      };
+    if (!result || !result.landmarks || result.landmarks.length === 0) {
+      return null;
     }
+
+    const landmarks = result.landmarks[0];
+    const worldLandmarks = result.worldLandmarks && result.worldLandmarks[0]
+      ? result.worldLandmarks[0]
+      : [];
+    const videoWidth = video.videoWidth;
+    const videoHeight = video.videoHeight;
+
+    return {
+      keypoints: buildKeypoints(landmarks, videoWidth, videoHeight, false),
+      worldKeypoints: buildKeypoints(worldLandmarks, videoWidth, videoHeight, true),
+      videoWidth,
+      videoHeight,
+      timestamp
+    };
   } catch (error) {
     console.error('姿态估计失败:', error);
-    // 如果是模型相关错误，尝试重新初始化
-    if (error.message && error.message.includes('yMin')) {
-      console.warn('检测到模型错误，尝试重新初始化...');
-      try {
-        await initDetector();
-      } catch (reinitError) {
-        console.error('重新初始化失败:', reinitError);
-      }
-    }
+    return null;
   }
-  
-  return null;
 }
 
 function updatePerformanceMetrics(startTime) {
   const currentTime = performance.now();
   const frameTime = currentTime - startTime;
-  
-  // 计算FPS
+
   if (performanceMonitor.lastFrameTime > 0) {
     const deltaTime = currentTime - performanceMonitor.lastFrameTime;
     performanceMonitor.fps = Math.round(1000 / deltaTime);
   }
-  
   performanceMonitor.latency = Math.round(frameTime);
   performanceMonitor.lastFrameTime = currentTime;
 }
 
 export function getPerformanceMetrics() {
-  return { 
+  return {
     ...performanceMonitor,
     backend: currentBackend
   };
 }
-
-// 移除DOM操作，性能信息通过getPerformanceMetrics()获取

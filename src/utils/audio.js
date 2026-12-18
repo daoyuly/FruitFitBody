@@ -1,114 +1,97 @@
-// 音频管理器
+// 音效管理器：使用 Web Audio API 程序化合成短音效，不依赖音频资源文件
+const TONES = {
+  slice: { frequency: 880, duration: 0.12, type: 'triangle', volume: 0.35 },
+  score: { frequency: 1320, duration: 0.18, type: 'sine', volume: 0.25 }
+};
+
 export class AudioManager {
-  constructor(scene) {
-    this.scene = scene;
-    this.sounds = new Map();
+  constructor() {
+    this.ctx = null;
     this.masterVolume = 0.7;
     this.sfxVolume = 0.5;
     this.musicVolume = 0.3;
     this.isMuted = false;
-    
-    this.init();
   }
-  
-  init() {
-    // 创建简单的音效（使用Web Audio API）
-    this.createSFX();
-  }
-  
-  createSFX() {
-    // 创建切割音效
-    this.sounds.set('slice', this.createTone(800, 0.1, 'sine'));
-    
-    // 创建得分音效
-    this.sounds.set('score', this.createTone(1200, 0.2, 'sine'));
-    
-    // 创建背景音乐（简单的循环音调）
-    this.sounds.set('bgm', this.createBGM());
-  }
-  
-  createTone(frequency, duration, type = 'sine') {
-    return {
-      play: () => {
-        if (this.isMuted) return;
-        
-        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-        const oscillator = audioContext.createOscillator();
-        const gainNode = audioContext.createGain();
-        
-        oscillator.connect(gainNode);
-        gainNode.connect(audioContext.destination);
-        
-        oscillator.frequency.setValueAtTime(frequency, audioContext.currentTime);
-        oscillator.type = type;
-        
-        gainNode.gain.setValueAtTime(0, audioContext.currentTime);
-        gainNode.gain.linearRampToValueAtTime(this.sfxVolume * this.masterVolume, audioContext.currentTime + 0.01);
-        gainNode.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + duration);
-        
-        oscillator.start(audioContext.currentTime);
-        oscillator.stop(audioContext.currentTime + duration);
+
+  getContext() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) {
+        return null;
       }
-    };
-  }
-  
-  createBGM() {
-    return {
-      play: () => {
-        if (this.isMuted) return;
-        
-        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-        const oscillator = audioContext.createOscillator();
-        const gainNode = audioContext.createGain();
-        
-        oscillator.connect(gainNode);
-        gainNode.connect(audioContext.destination);
-        
-        oscillator.frequency.setValueAtTime(220, audioContext.currentTime);
-        oscillator.type = 'sine';
-        
-        gainNode.gain.setValueAtTime(0, audioContext.currentTime);
-        gainNode.gain.linearRampToValueAtTime(this.musicVolume * this.masterVolume, audioContext.currentTime + 1);
-        
-        oscillator.start(audioContext.currentTime);
-        
-        // 简单的背景音乐循环
-        setTimeout(() => {
-          oscillator.stop();
-          if (!this.isMuted) {
-            this.sounds.get('bgm').play();
-          }
-        }, 4000);
+      try {
+        this.ctx = new AudioCtx();
+      } catch (error) {
+        console.warn('无法创建 AudioContext:', error);
+        return null;
       }
-    };
+    }
+    return this.ctx;
   }
-  
-  play(soundName) {
-    const sound = this.sounds.get(soundName);
-    if (sound) {
-      sound.play();
+
+  unlock() {
+    const ctx = this.getContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
     }
   }
-  
+
+  play(name) {
+    if (this.isMuted) {return;}
+    const tone = TONES[name];
+    if (!tone) {return;}
+
+    const ctx = this.getContext();
+    if (!ctx) {return;}
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    try {
+      const now = ctx.currentTime;
+      const oscillator = ctx.createOscillator();
+      const gain = ctx.createGain();
+      oscillator.type = tone.type;
+      oscillator.frequency.setValueAtTime(tone.frequency, now);
+
+      const peak = Math.max(0.0001, tone.volume * this.sfxVolume * this.masterVolume);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(peak, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + tone.duration);
+
+      oscillator.connect(gain);
+      gain.connect(ctx.destination);
+      oscillator.start(now);
+      oscillator.stop(now + tone.duration + 0.02);
+      oscillator.onended = () => {
+        try {
+          gain.disconnect();
+        } catch (error) {
+          // 节点已断开，忽略
+        }
+      };
+    } catch (error) {
+      console.warn('音效播放失败:', error);
+    }
+  }
+
   setMasterVolume(volume) {
     this.masterVolume = Math.max(0, Math.min(1, volume));
   }
-  
+
   setSFXVolume(volume) {
     this.sfxVolume = Math.max(0, Math.min(1, volume));
   }
-  
+
   setMusicVolume(volume) {
     this.musicVolume = Math.max(0, Math.min(1, volume));
   }
-  
+
   toggleMute() {
     this.isMuted = !this.isMuted;
     return this.isMuted;
   }
-  
-  stopAll() {
-    // 停止所有音效
-    this.sounds.clear();
-  }
 }
+
+// 全局复用同一个 AudioContext
+export const audioManager = new AudioManager();

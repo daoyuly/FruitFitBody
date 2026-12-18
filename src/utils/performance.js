@@ -27,7 +27,7 @@ export class PerformanceMonitor {
   }
   
   getAverageFPS() {
-    if (this.fpsHistory.length === 0) return 0;
+    if (this.fpsHistory.length === 0) {return 0;}
     return Math.round(
       this.fpsHistory.reduce((sum, fps) => sum + fps, 0) / this.fpsHistory.length
     );
